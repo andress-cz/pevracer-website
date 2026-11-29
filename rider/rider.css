@@ -20,3 +20,8 @@
 .lap-times{max-width:100%;min-width:0;font-variant-numeric:tabular-nums}.lap-times td.fastest{color:#9c27b0;font-weight:750}.lap-times .lap-gap{color:#ac2228}.lap-times td a{font-weight:600}.record .session-best{display:grid;gap:.15rem;text-align:right;white-space:nowrap}.session-best small{font:600 .8rem/1.3 system-ui;color:var(--mute)}
 .rider-heatmap{height:min(62vh,560px);min-height:300px;border-radius:.55rem;overflow:hidden;background:#1c302d}
 .rider-heatmap-canvas{pointer-events:none}
+.overview-box{display:grid;gap:.6rem;margin:.4rem 0 1rem}.overview-box[hidden]{display:none}
+.overview-map{height:min(62vh,560px);min-height:300px;border-radius:.55rem;overflow:hidden;background:#1c302d}
+.overview-legend{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;font-weight:600}.overview-legend-item{display:inline-flex;align-items:center;gap:.4rem}
+.overview-dot{width:.8rem;height:.8rem;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #7b8a76}
+.overview-popup{display:grid;gap:.25rem;min-width:10rem}.overview-popup small{color:#4d6051}.overview-popup a{font-weight:700}

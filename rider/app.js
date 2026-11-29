@@ -10,6 +10,7 @@ import {mountCommunity,mountSharing,mountModeration,rules} from './community.js'
 import {createSatelliteMap,L} from './satellite-map.js';
 import {decodeRecording,MAX_RECORDING_BYTES} from './telemetry-codec.js';
 import {heatmapPoints} from './heatmap-data.js';
+import {overviewToggle} from './overview-map.js';
 
 const view=document.querySelector('#view'),nav=document.querySelector('#areas'),signout=document.querySelector('#signout');
 const labels={sessions:'Sessions',tracks:'Tracks',event:'Events',leaderboard:'Leaderboards',community:'Community',stats:'Stats',files:'Analyze a file',account:'Account'};
@@ -128,9 +129,27 @@ function browse(host,rows,kind){
 async function library(host,ctx,kind){
   const sessions=kind==='session';host.append(el('h1',sessions?'My sessions':'My tracks'));
   if(sessions)host.append(el('p','Rides from the Android app appear here once your phone syncs. Edits made here sync back to the phone.','quiet'));
-  host.append(link(sessions?'Analyze a local recording':'Create or import a track',sessions?'#files':'#newtrack','rbutton'));
+  const actions=el('div',null,'actions');host.append(actions);
+  actions.append(link(sessions?'Analyze a local recording':'Create or import a track',sessions?'#files':'#newtrack','rbutton'));
+  if(!sessions){const [show,box]=overviewToggle({load:()=>trackPlaces(ctx),mineLabel:'My tracks',othersLabel:'Other riders'});actions.append(show);host.append(box);}
   const rows=await ctx.api.all(kind+'s',{select:sessions?brief+',track:tracks(name),meta->>raceboxName,meta->>eucName,meta->>lapDirection,meta->>displayName':'id,name,visibility',owner_id:eq(ctx.uid),order:sessions?'started_at.desc,id.asc':'name.asc,id.asc'});
   browse(host,rows,kind);
+}
+const visibilityLabels={private:'Private',friends:'Friends',public:'Public'};
+// Every track the rider can see: their own, plus public, friends' and shared ones (RLS decides).
+async function trackPlaces(ctx){
+  const select='id,local_id,name,visibility,owner:profiles(username),lat:doc->startFinishLat,lon:doc->startFinishLon';
+  const [mine,others]=await Promise.all([
+    ctx.api.all('tracks',{select,owner_id:eq(ctx.uid),order:'name.asc,id.asc'}),
+    ctx.api.all('tracks',{select,owner_id:'neq.'+ctx.uid,order:'name.asc,id.asc'}),
+  ]);
+  // A copy the rider already saved shows once, as theirs (as on Android).
+  const owned=new Set(mine.map(t=>t.local_id));
+  return [
+    ...mine.map(t=>({lat:t.lat,lon:t.lon,mine:true,title:t.name,detail:visibilityLabels[t.visibility]||t.visibility,href:'#track/'+t.id,action:'Open track'})),
+    ...others.filter(t=>!owned.has(t.local_id)).map(t=>({lat:t.lat,lon:t.lon,mine:false,title:t.name,
+      detail:'@'+(t.owner?.username||'rider')+' · '+(t.visibility==='private'?'Shared with you':visibilityLabels[t.visibility]||'Shared with you'),href:'#track/'+t.id,action:'Open track'})),
+  ];
 }
 async function stats(host,ctx){
   host.append(el('h1','Rider stats'));

@@ -1,6 +1,7 @@
 import {sessionEquipment,sessionTitle,duration} from './ui.js';
 import {lapTable,sectorTimes} from './lap-table.js';
 import { mountTrack } from './track-editor.js';
+import { overviewToggle } from './overview-map.js';
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -206,7 +207,14 @@ export async function mountEvents(container, {api,uid,kind='event',id,go,sharing
         track_local_id:track.local_id,track_name:track.name,track_doc:track.doc},'return=representation');
       go(kind,event.id);
     }),go);
-    content.replaceChildren(group(el('h2',listName),button('Refresh',reload)),create);
+    const [showMap,mapBox]=overviewToggle({mineLabel:'Joined',othersLabel:'Open to you',load:async()=>{
+      const pins=await api.all('events',{kind:'eq.'+kind,select:'id,lat:track_doc->startFinishLat,lon:track_doc->startFinishLon',order:'id.asc'});
+      const where=new Map(pins.map(p=>[p.id,p]));
+      return events.filter(row=>where.has(row.id)).map(row=>({lat:where.get(row.id).lat,lon:where.get(row.id).lon,mine:row.is_member,title:row.name,
+        detail:[row.track_name,'by @'+row.owner_name,when(row),row.member_count+' riders'].join(' · '),
+        href:'#'+kind+'/'+encodeURIComponent(row.id),action:kind==='leaderboard'?'Open leaderboard':'Open event'}));
+    }});
+    content.replaceChildren(group(el('h2',listName),showMap,button('Refresh',reload)),mapBox,create);
     if (!events.length) content.append(el('p','No '+listName.toLowerCase()+' are available to this account yet.'));
     for (const row of events) {
       const parts = [row.track_name,'@'+row.owner_name,when(row)];
