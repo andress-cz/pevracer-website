@@ -1,4 +1,7 @@
 import {coordinate, elapsedMs, fields, gpsDistance, speed, MAX_RECORDING_BYTES} from './telemetry-codec.js';
+import {vboTrackDoc, sameTrack} from './vbo-track.js';
+import {analyzeTrack} from './timing.js';
+import {exportDoc} from './track-editor.js';
 
 const recordBytes = 176;
 async function sha256(blob) {
@@ -34,6 +37,21 @@ export async function androidRecording(data) {
   }).pipeThrough(new CompressionStream('gzip'));
   return new Response(bytes).blob();
 }
+// A RaceBox export's own start/finish line, as the rider's track: an existing one with the same
+// line, or a new private one. Same as Android's SessionInterchange.importVbo.
+async function trackFromFile({uid,api},data) {
+  if(!data.vboTiming?.lines?.length)return null;
+  const path=[];
+  for(let i=0;i<data.count;i++){const p=coordinate(data,i);if(p)path.push({lat:p[0],lon:p[1]});}
+  const doc=vboTrackDoc(data.vboTiming,path,{id:crypto.randomUUID(),createdAtEpochMs:Date.now()});
+  if(!doc)return null;
+  const tracks=await api.all('tracks',{owner_id:'eq.'+uid,select:'id,local_id,name,doc',order:'name.asc,id.asc'});
+  const existing=tracks.find(t=>sameTrack(t.doc,doc));
+  if(existing)return existing;
+  const [row]=await api.write('tracks','POST',{select:'id,local_id,name,doc'},
+    {owner_id:uid,local_id:doc.id,name:doc.name,doc:exportDoc(doc),visibility:'private'},'return=representation');
+  return row;
+}
 export async function saveImported(ctx,data,name,file,mine=false) {
   const {uid,api}=ctx;
   if(!uid || !data.count)throw Error('Sign in and choose a recording to import.');
@@ -65,11 +83,20 @@ export async function saveImported(ctx,data,name,file,mine=false) {
   const started=firstUtc ?? file.lastModified ?? Date.now();
   const ended=data.get(data.count-1,'utc_ms') ?? started+duration;
   const title=name.slice(0,160)||'Imported session';
+  const track=await trackFromFile(ctx,data);
+  let timing={};
+  if(track){
+    const t=analyzeTrack(data,{local_id:id,laps:[]},track);
+    timing={track_id:track.id,track_local_id:track.local_id,laps:t.laps,lap_count:t.lap_count,best_lap_ms:t.best_lap_ms};
+    timing.meta={trackId:track.local_id,lapDirection:t.lapDirection};
+  }
   const row={owner_id:uid,local_id:id,title,started_at:new Date(started).toISOString(),duration_ms:duration,
     distance_m:distance,max_speed_kmh:peak,is_mine:mine===true,visibility:'private',laps:[],lap_count:0,
     sample_path:path,sample_bytes:blob.size,sample_sha256:hash,
     meta:{id,ownerUserId:uid,sampleFileName:id+'.pevr.gz',displayName:title,notes:'imported',isMine:mine===true,
-      sampleCount:data.count,startedAtEpochMs:started,endedAtEpochMs:ended,...bounds}};
+      sampleCount:data.count,startedAtEpochMs:started,endedAtEpochMs:ended,...bounds,...timing.meta}};
+  if(track)Object.assign(row,{track_id:timing.track_id,track_local_id:timing.track_local_id,laps:timing.laps,
+    lap_count:timing.lap_count,best_lap_ms:timing.best_lap_ms});
   await api.upload(path,blob);
   try{
     const [inserted]=await api.write('sessions','POST',{select:'id,sample_path'},row,'return=representation');

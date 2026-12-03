@@ -390,6 +390,8 @@ export function mountLocalAnalysis(container,{onCreateTrack,onSaveSession}={}) {
           finally{file.disabled=false;}
         });
         importArea.append(label,save);
+        const venue=data.vboTiming?.lines?.some(l=>/^start$/i.test(l.kind))?data.vboTiming.venue||'RaceBox track':null;
+        if(venue)importArea.append(el('p','This file has its start/finish line. Saving keeps it as your track “'+venue+'” (or uses your track with the same line) and times the laps on it.'));
       }
     }catch(error){if(ticket===latest)status.textContent=error.message || 'Unable to read this file.';}
   };

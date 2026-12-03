@@ -85,7 +85,8 @@ export async function mountCommunity(host,{api,uid,go,id}){
   const list=el('div',null,'records');box.append(list);
   const [sessions,tracks,grants]=await Promise.all([
     api.all('sessions',{owner_id:'neq.'+uid,select:'id,title,started_at,owner_id,visibility,best_lap_ms,track_local_id,track:tracks(name),meta->>eucName,owner:profiles(username)',order:'started_at.desc,id.asc'}),
-    api.all('tracks',{owner_id:'neq.'+uid,select:'id,name,owner_id,visibility,owner:profiles(username)',order:'name.asc,id.asc'}),
+    // Library tracks are on the tracks map; they are not shared with the rider by anyone.
+    api.all('tracks',{owner_id:'neq.'+uid,source:'is.null',select:'id,name,owner_id,visibility,owner:profiles(username)',order:'name.asc,id.asc'}),
     api.all('grants',{user_id:eq(uid),select:'resource_type,resource_id',order:'resource_type.asc,resource_id.asc'})
   ]);
   // Grants also apply to competitions. Resolve their kind so a leaderboard invitation

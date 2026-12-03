@@ -11,6 +11,7 @@ import {createSatelliteMap,L} from './satellite-map.js';
 import {decodeRecording,MAX_RECORDING_BYTES} from './telemetry-codec.js';
 import {heatmapPoints} from './heatmap-data.js';
 import {overviewToggle} from './overview-map.js';
+import {LIBRARY_LABEL,libraryAttribution} from './track-library.js';
 
 const view=document.querySelector('#view'),nav=document.querySelector('#areas'),signout=document.querySelector('#signout');
 const labels={sessions:'Sessions',tracks:'Tracks',event:'Events',leaderboard:'Leaderboards',community:'Community',stats:'Stats',files:'Analyze a file',account:'Account'};
@@ -131,14 +132,14 @@ async function library(host,ctx,kind){
   if(sessions)host.append(el('p','Rides from the Android app appear here once your phone syncs. Edits made here sync back to the phone.','quiet'));
   const actions=el('div',null,'actions');host.append(actions);
   actions.append(link(sessions?'Analyze a local recording':'Create or import a track',sessions?'#files':'#newtrack','rbutton'));
-  if(!sessions){const [show,box]=overviewToggle({load:()=>trackPlaces(ctx),mineLabel:'My tracks',othersLabel:'Other riders'});actions.append(show);host.append(box);}
+  if(!sessions){const [show,box]=overviewToggle({load:()=>trackPlaces(ctx),mineLabel:'My tracks',othersLabel:'Other riders',libraryLabel:LIBRARY_LABEL});actions.append(show);host.append(box);}
   const rows=await ctx.api.all(kind+'s',{select:sessions?brief+',track:tracks(name),meta->>raceboxName,meta->>eucName,meta->>lapDirection,meta->>displayName':'id,name,visibility',owner_id:eq(ctx.uid),order:sessions?'started_at.desc,id.asc':'name.asc,id.asc'});
   browse(host,rows,kind);
 }
 const visibilityLabels={private:'Private',friends:'Friends',public:'Public'};
 // Every track the rider can see: their own, plus public, friends' and shared ones (RLS decides).
 async function trackPlaces(ctx){
-  const select='id,local_id,name,visibility,owner:profiles(username),lat:doc->startFinishLat,lon:doc->startFinishLon';
+  const select='id,local_id,name,visibility,source,owner:profiles(username),lat:doc->startFinishLat,lon:doc->startFinishLon';
   const [mine,others]=await Promise.all([
     ctx.api.all('tracks',{select,owner_id:eq(ctx.uid),order:'name.asc,id.asc'}),
     ctx.api.all('tracks',{select,owner_id:'neq.'+ctx.uid,order:'name.asc,id.asc'}),
@@ -147,8 +148,9 @@ async function trackPlaces(ctx){
   const owned=new Set(mine.map(t=>t.local_id));
   return [
     ...mine.map(t=>({lat:t.lat,lon:t.lon,mine:true,title:t.name,detail:visibilityLabels[t.visibility]||t.visibility,href:'#track/'+t.id,action:'Open track'})),
-    ...others.filter(t=>!owned.has(t.local_id)).map(t=>({lat:t.lat,lon:t.lon,mine:false,title:t.name,
-      detail:'@'+(t.owner?.username||'rider')+' · '+(t.visibility==='private'?'Shared with you':visibilityLabels[t.visibility]||'Shared with you'),href:'#track/'+t.id,action:'Open track'})),
+    ...others.filter(t=>!owned.has(t.local_id)).map(t=>({lat:t.lat,lon:t.lon,mine:false,library:t.source!=null,title:t.name,
+      detail:libraryAttribution(t.source)?LIBRARY_LABEL+' · '+libraryAttribution(t.source)
+        :'@'+(t.owner?.username||'rider')+' · '+(t.visibility==='private'?'Shared with you':visibilityLabels[t.visibility]||'Shared with you'),href:'#track/'+t.id,action:'Open track'})),
   ];
 }
 async function stats(host,ctx){
@@ -250,7 +252,9 @@ async function detail(host,ctx,type,id){
   const mine=row.owner_id===uid;
   const autoTitle=type==='session'&&!row.meta?.displayName?.trim();
   const shownTitle=type==='session'?(mine||!row.title?sessionTitle(row.meta?.displayName,row.started_at):row.title):row.name;
-  host.append(link('All '+type+'s','#'+type+'s'),el('h1',shownTitle),el('p',(row.owner?.username||'Rider')+' · '+row.visibility+(row.started_at?' · '+date(row.started_at):'')));
+  const credit=type==='track'?libraryAttribution(row.source):null;
+  host.append(link('All '+type+'s','#'+type+'s'),el('h1',shownTitle),el('p',credit?LIBRARY_LABEL+' · '+credit
+    :(row.owner?.username||'Rider')+' · '+row.visibility+(row.started_at?' · '+date(row.started_at):'')));
   // Clearing content_hash tells the phone that the cloud copy changed. Visibility is not synced content.
   async function savePatch(patch){
     const body=Object.keys(patch).every(key=>key==='visibility')?patch:{...patch,content_hash:null};
@@ -270,7 +274,12 @@ async function detail(host,ctx,type,id){
         after:[['Session',l=>link(l.session.title||date(l.session.started_at),'#session/'+l.session.id)]]}));}
       show();if(shown<rows.length){const b=button(lapBox,'More laps',async()=>{shown+=50;show();b.hidden=shown>=rows.length;});}
     }
-    if(!mine)button(host,'Save a private copy',async()=>{const doc={...row.doc,id:crypto.randomUUID()};const [copy]=await api.write('tracks','POST',{select:'id'},{owner_id:uid,local_id:doc.id,name:doc.name,doc,visibility:'private'},'return=representation');go('track',copy.id);});
+    if(!mine&&row.source){
+      // Library tracks keep their id, as on Android, so every rider's laps on them line up.
+      const [saved]=await api.rows('tracks',{owner_id:eq(uid),local_id:eq(row.local_id),select:'id'});
+      if(saved)button(host,'Open my copy',async()=>go('track',saved.id));
+      else button(host,'Save to my tracks',async()=>{const [copy]=await api.write('tracks','POST',{select:'id'},{owner_id:uid,local_id:row.local_id,name:row.name,doc:row.doc,visibility:'private'},'return=representation');go('track',copy.id);});
+    }else if(!mine)button(host,'Save a private copy',async()=>{const doc={...row.doc,id:crypto.randomUUID()};const [copy]=await api.write('tracks','POST',{select:'id'},{owner_id:uid,local_id:doc.id,name:doc.name,doc,visibility:'private'},'return=representation');go('track',copy.id);});
   }else{
     metrics(host,[['Distance',km(row.distance_m)],['Top speed',row.max_speed_kmh==null?'—':row.max_speed_kmh.toFixed(1)+' km/h'],['Laps',row.lap_count],['Best lap',duration(row.best_lap_ms)]]);
     if(row.track_id)host.append(link('Open linked track','#track/'+row.track_id));

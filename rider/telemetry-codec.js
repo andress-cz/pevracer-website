@@ -142,12 +142,14 @@ function vbo(lines) {
     altitude:'height',longitudeacc:'longacc',latitudeacc:'latacc',xrotationgyroscope:'gyrox',rotationratex:'gyrox',
     yrotationgyroscope:'gyroy',rotationratey:'gyroy',zrotationgyroscope:'gyroz',rotationratez:'gyroz',
     leanangle:'lean',pitch:'lean'};
-  let mode = '', day = null, prev = null, wrap = 0, minutes = false;
-  const rows = [], times = [];
+  let mode = '', day = null, prev = null, wrap = 0, minutes = false, venue = null;
+  const rows = [], times = [], timing = [];
   for (const line of lines) {
     const created = /^File created.*?(\d{1,2})\/(\d{1,2})\/(\d{4})/i.exec(line);
     if (created) { day = Date.UTC(+created[3], +created[2] - 1, +created[1]); continue; }
     if (line.startsWith('[')) { mode = line.toLowerCase(); continue; }
+    if (mode === '[comments]' && /^venue\s*:/i.test(line)) venue = line.replace(/^venue\s*:/i, '').trim() || null;
+    if (mode === '[laptiming]') timing.push(line);
     if (mode === '[column names]') keys = line.toLowerCase().split(/\s+/).map(key => {
       const normalized = key.replace(/[-_]/g,'');
       return columnAliases[normalized] ?? normalized;
@@ -179,7 +181,16 @@ function vbo(lines) {
     row[0] = (BigInt(times[i]) * 1000000n).toString();
     row[1] = day == null ? null : times[i];
   });
-  return fromRows(rows);
+  const data = fromRows(rows);
+  // RaceBox exports carry the timing lines the session was timed with (see vbo-track.js):
+  // `Start  +03037.49231 -000354.47234 +03037.48586 -000354.45873 ¬ Start / Finish`.
+  const num = '([+-]?\\d+(?:\\.\\d+)?)';
+  const pattern = new RegExp('^([A-Za-z][A-Za-z ]*?)\\s+' + [num, num, num, num].join('\\s+') + '(?:\\s*¬\\s*(.*))?$');
+  const deg = (v, lon) => minutes ? (lon ? -v / 60 : v / 60) : v;
+  data.vboTiming = {venue, lines: timing.map(line => pattern.exec(line)).filter(Boolean).map(m => ({
+    kind: m[1].trim(), a: {lat: deg(+m[2]), lon: deg(+m[3], true)}, b: {lat: deg(+m[4]), lon: deg(+m[5], true)}, label: m[6]?.trim() || null,
+  }))};
+  return data;
 }
 
 export async function decodeRecording(blob) {

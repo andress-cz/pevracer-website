@@ -25,3 +25,4 @@
 .overview-legend{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;font-weight:600}.overview-legend-item{display:inline-flex;align-items:center;gap:.4rem}
 .overview-dot{width:.8rem;height:.8rem;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #7b8a76}
 .overview-popup{display:grid;gap:.25rem;min-width:10rem}.overview-popup small{color:#4d6051}.overview-popup a{font-weight:700}
+.foot{flex-wrap:wrap;padding-block:1rem}.foot small{flex-basis:100%;color:var(--mute);font-size:.8rem}
